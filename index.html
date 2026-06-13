@@ -143,6 +143,13 @@
         <path d="M7 2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" />
         <path d="M7 13 12 22l1-2a5 5 0 0 0-.4-4L12 15h6a2 2 0 0 0 2-2l-1-7a4 4 0 0 0-4-4H7Z" />
       </symbol>
+      <symbol id="icon-book-open" viewBox="0 0 24 24">
+        <path d="M12 7v14" />
+        <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v18H6.5A2.5 2.5 0 0 1 4 18.5Z" />
+        <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v18h5.5a2.5 2.5 0 0 0 2.5-2.5Z" />
+        <path d="M7 7h2" />
+        <path d="M15 7h2" />
+      </symbol>
       <symbol id="icon-chevron-left" viewBox="0 0 24 24">
         <path d="m15 18-6-6 6-6" />
       </symbol>
@@ -951,6 +958,8 @@
       let creditCardProceedWithoutDpReason = "";
       let creditCardProceedWithoutDpReasonCustom = "";
       let creditCardBannerDismissed = false;
+      let creditCardHelperDockVisible = false;
+      let digitalProfileSendOrigin = "";
       let creditCardChecksPhase = "idle";
       let creditCardChecksTimer = null;
       let creditCardCodeState = "idle";
@@ -2049,6 +2058,19 @@
           clearTimeout(digitalProfileTimer);
           digitalProfileTimer = null;
         }
+        digitalProfileSendOrigin = "";
+      }
+
+      function resetDigitalProfileHelperProgress() {
+        digitalProfileHelperStep = 2;
+        digitalProfileHelperIssueMode = false;
+        digitalProfileHelperTopicId = "";
+        digitalProfileHelperTopicLabel = "";
+        digitalProfileIssueReturnView = null;
+        digitalProfileIssueLabel = "";
+        digitalProfileIssueFlowStep = 1;
+        digitalProfileIssueFlowFailureMode = false;
+        digitalProfileCurrentView = { type: "" };
       }
 
       function getActiveClient() {
@@ -2096,6 +2118,8 @@
         creditCardProceedWithoutDpReason = "";
         creditCardProceedWithoutDpReasonCustom = "";
         creditCardBannerDismissed = false;
+        creditCardHelperDockVisible = false;
+        digitalProfileSendOrigin = "";
         creditCardChecksPhase = "idle";
         creditCardCodeState = "idle";
         creditCardExpandedSection = "subject";
@@ -2210,6 +2234,27 @@
               }
             </div>
           </div>
+        `;
+      }
+
+      function renderCreditCardHelperDock() {
+        if (!creditCardHelperDockVisible) {
+          return "";
+        }
+
+        const status = getDigitalProfileMarkerState();
+        return `
+          <button
+            class="cc-helper-dock cc-helper-dock--${status}"
+            type="button"
+            data-cc-action="open-helper-dock"
+            aria-label="Открыть помощник подключения цифрового профиля"
+          >
+            <span class="cc-helper-dock__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><use href="#icon-shield"></use></svg>
+            </span>
+            <span class="cc-helper-dock__label">Помощник<br />подключения</span>
+          </button>
         `;
       }
 
@@ -2614,17 +2659,33 @@
         const product = getCreditCardSelectedProduct();
         return `
           <section class="cc-decision-card">
-            <div class="cc-decision-card__label">ПРЕДВАРИТЕЛЬНОЕ РЕШЕНИЕ</div>
-            <div class="cc-decision-card__body">
-              <span class="cc-decision-card__icon">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9"></circle>
-                  <path d="m8 12 2.6 2.6L16.5 9"></path>
-                </svg>
-              </span>
-              <div class="cc-decision-card__copy">
-                <strong>Одобрено</strong>
-                <span>${product.name} · Лимит ${formatCurrencyRub(creditCardSelectedLimit)} · Клиент: ${client?.fullName || client?.name || "Клиент"}</span>
+            <div class="cc-decision-card__main">
+              <div class="cc-decision-card__body">
+                <span class="cc-decision-card__icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <path d="m8 12 2.6 2.6L16.5 9"></path>
+                  </svg>
+                </span>
+                <div class="cc-decision-card__copy">
+                  <span class="cc-decision-card__label">Предварительное решение</span>
+                  <strong>Одобрено</strong>
+                  <span>${client?.fullName || client?.name || "Клиент"}</span>
+                </div>
+              </div>
+              <div class="cc-decision-card__metrics">
+                <div class="cc-decision-card__metric">
+                  <span>Продукт</span>
+                  <strong>${product.name}</strong>
+                </div>
+                <div class="cc-decision-card__metric">
+                  <span>Лимит</span>
+                  <strong>${formatCurrencyRub(creditCardSelectedLimit)}</strong>
+                </div>
+                <div class="cc-decision-card__metric">
+                  <span>Ставка</span>
+                  <strong>${product.rate}</strong>
+                </div>
               </div>
             </div>
           </section>
@@ -2724,9 +2785,20 @@
                 ? '<div class="cc-signing-status">Код уже отправлен клиенту. Можно направить его повторно.</div>'
                 : ""
             }
-            <button class="cc-banner-primary cc-banner-primary--wide" type="button" data-cc-action="send-code">
+            <button
+              class="cc-banner-primary cc-banner-primary--wide ${creditCardCodeState === "sending" ? "is-loading" : ""}"
+              type="button"
+              data-cc-action="send-code"
+              ${creditCardCodeState === "sent" ? "disabled" : ""}
+            >
               <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-message"></use></svg>
-              <span>${creditCardCodeState === "sending" ? "Отправляем..." : "Отправить код"}</span>
+              <span>${
+                creditCardCodeState === "sending"
+                  ? "Отправляем..."
+                  : creditCardCodeState === "sent"
+                    ? "Код отправлен"
+                    : "Отправить код"
+              }</span>
             </button>
           </section>
         `;
@@ -2741,7 +2813,7 @@
         if (creditCardFlowStep === 1) {
           return `
             ${renderCreditCardInfoCard(client)}
-            ${getCreditCardCpStatus() !== "green" ? getCreditCardCpBannerContent(false) : ""}
+            ${!creditCardBannerDismissed && getCreditCardCpStatus() !== "green" ? getCreditCardCpBannerContent(false) : ""}
             <div class="cc-flow__footer">
               <button class="cc-nav-btn cc-nav-btn--ghost" type="button" data-cc-action="back-to-profile">Отмена</button>
               <button class="cc-nav-btn cc-nav-btn--primary" type="button" data-cc-action="next-step">
@@ -2811,6 +2883,7 @@
         }
 
         creditCardFlowView.innerHTML = `
+          ${renderCreditCardHelperDock()}
           <div class="cc-flow">
             <section class="cc-stepper-card">
               ${renderCreditCardFlowHeader(client)}
@@ -2893,7 +2966,7 @@
         }
         creditCardProceedWithoutDpReason = creditCardDeclineDraftReason;
         creditCardProceedWithoutDpReasonCustom = creditCardDeclineDraftCustomReason.trim();
-        creditCardBannerDismissed = false;
+        creditCardBannerDismissed = true;
         closeDpModal();
         renderCreditCardFlow();
       }
@@ -3092,21 +3165,25 @@
           {
             id: "2h",
             title: "Через 2 часа",
+            icon: "icon-clock",
             description: "Если клиенту просто неудобно завершить подключение сейчас.",
           },
           {
             id: "tomorrow",
             title: "Завтра утром",
+            icon: "icon-bell",
             description: "Если нужно установить приложение или пройти все спокойно дома.",
           },
           {
             id: "72h",
             title: "Через 72 часа",
+            icon: "icon-refresh",
             description: "Если клиент восстанавливает доступ к Госуслугам или пароль.",
           },
           {
             id: "custom",
             title: "Выбрать дату и время",
+            icon: "icon-calendar-plus",
             description: "Если менеджер договорился с клиентом о конкретном времени.",
           },
         ];
@@ -3642,6 +3719,13 @@
       }
 
       function openDigitalProfileQuickConnectResult(method = "sms") {
+        if (digitalProfileSendOrigin === "credit-card-flow") {
+          creditCardBannerDismissed = true;
+          creditCardHelperDockVisible = true;
+          digitalProfileSendOrigin = "";
+          renderCreditCardFlow();
+        }
+
         showDpModal(`
           <div class="dp-result dp-result--submit dp-modal-content">
             <div class="dp-send__header">
@@ -3822,6 +3906,11 @@
                   data-dp-action="delay-select-option"
                   data-delay-option="${option.id}"
                 >
+                  <span class="dp-delay__option-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <use href="#${option.icon}"></use>
+                    </svg>
+                  </span>
                   <span class="dp-delay__option-head">
                     <span class="dp-delay__option-title">${option.title}</span>
                     <span
@@ -3884,16 +3973,32 @@
             <div class="dp-delay__options">${optionsMarkup}</div>
             <div class="dp-delay__field ${digitalProfileDelayReason === "Другое" ? "has-custom" : ""}">
               <label class="dp-delay__label" for="dpDelayReason">Причина отложенного подключения</label>
-              <select class="dp-delay__select" id="dpDelayReason">
-                ${reasonOptions}
-              </select>
-              <input
-                class="dp-delay__select dp-delay__custom-reason ${digitalProfileDelayReason === "Другое" ? "" : "is-hidden"}"
-                id="dpDelayCustomReason"
-                type="text"
-                placeholder="Введите причину"
-                value="${digitalProfileDelayCustomReason}"
-              />
+              <div class="dp-delay__reason-controls">
+                <select class="dp-delay__select" id="dpDelayReason">
+                  ${reasonOptions}
+                </select>
+                <input
+                  class="dp-delay__select dp-delay__custom-reason ${digitalProfileDelayReason === "Другое" ? "" : "is-hidden"}"
+                  id="dpDelayCustomReason"
+                  type="text"
+                  placeholder="Введите причину"
+                  value="${digitalProfileDelayCustomReason}"
+                />
+              </div>
+            </div>
+            <div class="dp-delay__summary">
+              <div class="dp-delay__summary-item">
+                <span>Напоминание</span>
+                <strong>${getDigitalProfileDelayLabel(digitalProfileDelayOption)}</strong>
+              </div>
+              <div class="dp-delay__summary-item">
+                <span>Причина</span>
+                <strong>${
+                  digitalProfileDelayReason === "Другое"
+                    ? digitalProfileDelayCustomReason || "Уточняется"
+                    : digitalProfileDelayReason || "Не выбрана"
+                }</strong>
+              </div>
             </div>
             <div class="dp-delay__footer">
               <button class="dp-send__submit" type="button" data-dp-action="delay-choose-method">
@@ -3984,8 +4089,8 @@
                   <span>Вернуться к шагу ${digitalProfileIssueFlowStep}</span>
                 </button>
                 <button class="dp-helper-flow__action dp-helper-flow__action--green" type="button" data-dp-action="issue-flow-send">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-send"></use></svg>
-                  <span>Отправить инструкцию</span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-book-open"></use></svg>
+                  <span>Открыть базу знаний</span>
                 </button>
                 <button class="dp-helper-flow__action dp-helper-flow__action--amber" type="button" data-dp-action="issue-flow-pick-problem">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh"></use></svg>
@@ -4522,7 +4627,11 @@
         }
 
         if (action === "open-helper") {
-          openDigitalProfileHelperAction(2, false);
+          if (digitalProfileCurrentView.type) {
+            restoreDigitalProfileView(digitalProfileCurrentView);
+          } else {
+            openDigitalProfileHelperAction(2, false);
+          }
           return;
         }
 
@@ -4701,7 +4810,6 @@
         }
 
         if (action === "issue-flow-send") {
-          openDigitalProfileInstructionSendMethodModal();
           return;
         }
 
@@ -4711,7 +4819,8 @@
         }
 
         if (action === "issue-flow-finish") {
-          openDigitalProfileIssueFlowSuccess(digitalProfileIssueLabel);
+          closeDpModal();
+          resetDigitalProfileHelperProgress();
           return;
         }
 
@@ -4806,7 +4915,17 @@
         }
 
         if (action === "open-dp-primary") {
+          digitalProfileSendOrigin = getDigitalProfileMarkerState() === "red" ? "credit-card-flow" : "";
           digitalProfilePrimaryBtn.click();
+          return;
+        }
+
+        if (action === "open-helper-dock") {
+          if (digitalProfileCurrentView.type) {
+            restoreDigitalProfileView(digitalProfileCurrentView);
+          } else {
+            openDigitalProfileHelperStart();
+          }
           return;
         }
 
@@ -4859,7 +4978,7 @@
         }
 
         if (action === "send-code") {
-          if (creditCardCodeState === "sending") {
+          if (creditCardCodeState === "sending" || creditCardCodeState === "sent") {
             return;
           }
           creditCardCodeState = "sending";
@@ -4868,7 +4987,6 @@
             creditCardCodeState = "sent";
             if (activeClientWorkspace === "credit-card-flow" && creditCardFlowStep === 4) {
               renderCreditCardFlow();
-              openCreditCardCodeSuccess();
             }
           }, 900);
         }
@@ -4920,6 +5038,10 @@
         openDigitalProfileQuickConnect();
       });
       digitalProfileSecondaryBtn.addEventListener("click", () => {
+        if (digitalProfileCurrentView.type) {
+          restoreDigitalProfileView(digitalProfileCurrentView);
+          return;
+        }
         openDigitalProfileHelperStart();
       });
 
